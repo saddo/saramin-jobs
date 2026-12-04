@@ -1,3 +1,6 @@
+import applied
+import db
+import saramin
 import io
 from datetime import date
 
@@ -17,9 +20,17 @@ db.init_db()
 new_count = db.save_jobs(saramin.load_sample())
 df = db.load_jobs()
 
+# 지원이력 업체 표시 (회사 열 앞, 4번째 자리에 넣는다)
+applied_set = applied.load_applied()
+df.insert(3, "applied", [
+    "✅ 지원함" if applied.normalize(c) in applied_set else ""
+    for c in df["company"]
+])
+
 # 화면에 보일 한글 열 이름
 LABELS = {
     "job_id": "공고번호", "state": "상태", "chance": "가능성",
+    "applied": "지원이력",
     "company": "회사", "title": "제목", "location": "지역",
     "experience": "경력", "salary": "연봉", "posted": "게시일",
     "deadline": "마감일", "apply_cnt": "지원자수", "url": "링크",
