@@ -25,6 +25,22 @@ if col2.button("가짜 데이터 넣기 (연습용)"):
     new_count = db.save_jobs(saramin.load_sample())
     st.info(f"가짜 데이터 저장 · 새 공고 {new_count}건")
 
+# 사람인 검색 결과 파일 올리기 (API 없이 일괄 등록)
+with st.expander("사람인 검색 결과 파일 올리기", expanded=True):
+    st.caption("검색 결과 화면에서 Ctrl+S → '웹페이지, HTML만'으로 저장한 파일. 여러 개를 한 번에 올려도 됩니다.")
+    files = st.file_uploader("HTML 파일", type=["html", "htm"], accept_multiple_files=True)
+    if files and st.button("올린 파일 등록"):
+        total, new_total = 0, 0
+        for f in files:
+            rows = saramin.parse_search_html(f.getvalue().decode("utf-8", errors="replace"))
+            if not rows:
+                st.warning(f"{f.name}: 공고를 찾지 못했습니다. 검색 결과 화면을 'HTML만'으로 저장했는지 확인하세요.")
+                continue
+            total += len(rows)
+            new_total += db.save_jobs(rows)
+            st.write(f"- {f.name}: {len(rows)}건")
+        st.success(f"읽은 공고 {total}건 · 새 공고 {new_total}건")
+
 df = db.load_jobs()
 
 # 지원이력 업체 표시

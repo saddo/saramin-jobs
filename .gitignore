@@ -5,3 +5,5 @@ output/
 *.xlsx
 *.db
 applied_companies.txt
+*.html
+Go.bat

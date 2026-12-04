@@ -2,9 +2,13 @@
 import html
 import json
 import os
+import re
 import time
+from datetime import date, timedelta
+from urllib.parse import unquote
 
 import requests
+from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 
 import config
@@ -97,3 +101,48 @@ def fetch_all():
                 found[row["job_id"]] = row
         time.sleep(0.5)
     return list(found.values())
+
+def to_deadline(text, today=None):
+    """'~ 12/21(월)' → '2026-12-21'. '채용시' 같은 글자는 그대로 둔다."""
+    today = today or date.today()
+    text = text.strip()
+    if "오늘마감" in text:
+        return today.isoformat()
+    if "내일마감" in text:
+        return (today + timedelta(days=1)).isoformat()
+    m = re.search(r"(\d{1,2})/(\d{1,2})", text)
+    if not m:
+        return text
+    month, day = int(m.group(1)), int(m.group(2))
+    year = today.year + (1 if month < today.month else 0)   # 12월에 본 1월 마감은 내년
+    return f"{year}-{month:02d}-{day:02d}"
+
+
+def parse_search_html(html_text):
+    """사람인 검색 결과 화면(HTML)에서 공고 목록을 뽑는다. 광고 영역은 읽지 않는다."""
+    soup = BeautifulSoup(html_text, "html.parser")
+    m = re.search(r"searchword=([^&\"']+)", html_text)       # 검색어
+    keyword = unquote(m.group(1)) if m else ""
+    rows = []
+    for item in soup.select("#recruit_info_list div.item_recruit"):
+        job_id = item.get("value", "")
+        link = item.select_one("h2.job_tit a")
+        corp = item.select_one(".corp_name a")
+        conds = [s.get_text(" ", strip=True) for s in item.select(".job_condition > span")]
+        dday = item.select_one(".job_date .date")
+        if not (job_id and link and corp):
+            continue
+        rows.append({
+            "job_id": job_id,
+            "company": corp.get_text(strip=True),
+            "title": link.get("title", "").strip(),
+            "location": conds[0] if len(conds) > 0 else "",
+            "experience": conds[1] if len(conds) > 1 else "",
+            "salary": next((c for c in conds if "만원" in c), ""),
+            "posted": "",
+            "deadline": to_deadline(dday.get_text()) if dday else "",
+            "apply_cnt": "",
+            "url": f"https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx={job_id}",
+            "keyword": keyword,
+        })
+    return rows

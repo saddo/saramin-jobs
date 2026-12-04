@@ -70,7 +70,12 @@ def save_jobs(rows):
                     title     = excluded.title,
                     deadline  = excluded.deadline,
                     apply_cnt = excluded.apply_cnt,
-                    keyword   = excluded.keyword,
+                    keyword   = CASE
+                        WHEN COALESCE(jobs.keyword, '') = '' THEN excluded.keyword
+                        WHEN excluded.keyword = ''
+                             OR instr(jobs.keyword, excluded.keyword) > 0 THEN jobs.keyword
+                        ELSE jobs.keyword || ', ' || excluded.keyword
+                    END,                     
                     last_seen = excluded.last_seen
             """, r)
     return new_count
