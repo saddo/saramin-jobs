@@ -97,6 +97,7 @@ CHANCES = ["-", "상", "중", "하"]
 EDITABLE = ["상태", "가능성", "메모"]
 
 label(f"전체 {len(df)}건")
+
 # 키워드별 건수: 어떤 키워드가 너무 넓은지 판단
 with st.expander("키워드별 건수"):
     kw = df.assign(kw=df["keyword"].fillna("").str.split(", ")).explode("kw")
@@ -113,7 +114,6 @@ with st.expander("키워드별 건수"):
     st.dataframe(table.sort_values("전체", ascending=False))
     st.caption("최근수집이 매일 100에 가깝거나 DROP 비율이 높으면 너무 넓은 키워드입니다.")
 
-
 label("상태 필터")
 picked = st.multiselect("상태 필터", STATES, default=["신규", "검토", "진행", "제출"],
                         label_visibility="collapsed")
@@ -124,6 +124,38 @@ if only_new:
     view = view[view["first_seen"].str[:10] == latest]
 label(f"표시 {len(view)}건 · 고치면 바로 저장됩니다")
 view = view.rename(columns=LABELS)
+
+# 표 위 도구: 엑셀 내려받기 / 검토 목록 내보내기
+col_a, col_b = st.columns([1, 4])
+with col_a:
+    buf = io.BytesIO()
+    view.to_excel(buf, index=False)
+    st.download_button(
+        "엑셀로 내려받기",
+        data=buf.getvalue(),
+        file_name=f"사람인공고_{date.today():%Y%m%d}.xlsx",
+    )
+with col_b:
+    with st.expander("검토 목록 내보내기 (Claude 사전검토용)"):
+        review = df[df["state"] == "검토"]
+        if review.empty:
+            st.caption("상태가 '검토'인 공고가 없습니다.")
+        else:
+            mode = st.radio("요청 종류", ["1차 분류", "사전검토(1단계)"], horizontal=True)
+            if mode == "1차 분류":
+                head = (f"사람인 공고 {len(review)}건 1차 분류 요청 — 공고를 열지 말고 "
+                        "아래 제목·조건만으로 '볼 만함 / 애매 / 아님'과 한 줄 사유를 달아 주세요.")
+            else:
+                head = f"사람인 공고 {len(review)}건 사전검토(1단계) 요청"
+            lines = [head]
+            for i, r in enumerate(review.itertuples(), 1):
+                line = (f"{i}. {r.company} | {r.title} | {r.location} | {r.experience} | "
+                        f"마감 {r.deadline or '미확인'} | {r.url}")
+                if r.memo:
+                    line += f" | 메모: {r.memo}"
+                lines.append(line)
+            st.code("\n".join(lines), language=None)
+            st.caption("오른쪽 위 복사 버튼으로 복사해 Claude에 붙여넣으세요.")
 
 # 저장할 때마다 표를 새로 그리기 위한 번호
 ver = st.session_state.setdefault("editor_ver", 0)
@@ -152,12 +184,3 @@ if changed.any():
     st.session_state["saved_msg"] = f"{len(changes)}건 자동 저장"
     st.session_state["editor_ver"] = ver + 1   # 표를 DB 값으로 새로 그린다
     st.rerun()
-
-# 엑셀로 내려받기
-buf = io.BytesIO()
-edited.to_excel(buf, index=False)
-st.download_button(
-    "엑셀로 내려받기",
-    data=buf.getvalue(),
-    file_name=f"사람인공고_{date.today():%Y%m%d}.xlsx",
-)
