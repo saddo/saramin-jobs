@@ -66,7 +66,13 @@ EDITABLE = ["상태", "가능성", "메모"]
 st.write(f"전체 {len(df)}건")
 
 picked = st.multiselect("상태 필터", STATES, default=["신규", "검토", "진행", "제출"])
-view = df[df["state"].isin(picked)].rename(columns=LABELS)
+only_new = st.checkbox("가장 최근에 수집한 날의 새 공고만 보기", value=True)
+view = df[df["state"].isin(picked)]
+if only_new:
+    latest = df["first_seen"].str[:10].max()   # 가장 최근 수집 날짜
+    view = view[view["first_seen"].str[:10] == latest]
+st.write(f"표시 {len(view)}건")
+view = view.rename(columns=LABELS)
 
 edited = st.data_editor(
     view,
