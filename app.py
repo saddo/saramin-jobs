@@ -11,6 +11,7 @@ import saramin
 st.set_page_config(page_title="사람인 공고 관리", layout="wide")
 st.title("사람인 공고 관리")
 db.init_db()
+db.ensure_jobtype()   # 유형 칸이 없으면 추가
 
 
 def label(text):
@@ -73,7 +74,8 @@ with st.expander("사람인 검색 결과 파일 올리기", expanded=True):
 # 표에 보여줄 데이터
 df = db.load_jobs()
 df["memo"] = df["memo"].fillna("")
-df["chance"] = df["chance"].fillna("").replace("", "-")   # 빈 가능성은 화면에만 "-"로
+df["chance"] = df["chance"].fillna("").replace("", "-")     # 빈 가능성은 화면에만 "-"로
+df["jobtype"] = df["jobtype"].fillna("").replace("", "-")   # 빈 유형도 "-"로
 
 # 지원이력 업체 표시
 applied_set = applied.load_applied()
@@ -81,20 +83,22 @@ df.insert(3, "applied", [
     "✅ 지원함" if applied.normalize(c) in applied_set else ""
     for c in df["company"]
 ])
-df.insert(3, "dday", [dday(d) for d in df["deadline"]])          # 가능성 오른쪽에 D-day
-df.insert(df.columns.get_loc("title") + 1, "url", df.pop("url"))   # 링크를 제목 옆으로
+df.insert(3, "dday", [dday(d) for d in df["deadline"]])
+# 제목을 링크로: 주소 끝에 '#제목'을 붙이고, 화면에는 '#' 뒤 제목만 보여 준다
+df.insert(df.columns.get_loc("title"), "title_link", df["url"] + "#" + df["title"])
 
 LABELS = {
-    "job_id": "공고번호", "state": "상태", "chance": "가능성", "dday": "D-day",
-    "applied": "지원이력",
-    "company": "회사", "title": "제목", "location": "지역",
+    "job_id": "공고번호", "state": "상태", "chance": "가능성", "jobtype": "유형",
+    "dday": "D-day", "applied": "지원이력",
+    "company": "회사", "title_link": "제목", "location": "지역",
     "experience": "경력", "salary": "연봉", "posted": "게시일",
     "deadline": "마감일", "apply_cnt": "지원자수", "keyword": "검색어",
-    "url": "링크", "memo": "메모", "first_seen": "처음 수집",
+    "memo": "메모", "first_seen": "처음 수집",
 }
 STATES = ["신규", "검토", "진행", "제출", "DROP"]
 CHANCES = ["-", "상", "중", "하"]
-EDITABLE = ["상태", "가능성", "메모"]
+TYPES = ["-", "PM", "신사업", "정부과제", "기술영업", "공통", "개발", "생산·제작관리"]
+EDITABLE = ["상태", "가능성", "유형", "메모"]
 
 label(f"전체 {len(df)}건")
 
@@ -123,13 +127,17 @@ if only_new:
     latest = df["first_seen"].str[:10].max()   # 가장 최근 수집 날짜
     view = view[view["first_seen"].str[:10] == latest]
 label(f"표시 {len(view)}건 · 고치면 바로 저장됩니다")
-view = view.rename(columns=LABELS)
+view = view.drop(columns=["title", "url"]).rename(columns=LABELS)
 
 # 표 위 도구: 엑셀 내려받기 / 검토 목록 내보내기
 col_a, col_b = st.columns([1, 4])
 with col_a:
+    xl = view.copy()
+    parts = xl["제목"].str.split("#", n=1)           # 엑셀에는 제목과 링크를 따로
+    xl["제목"] = parts.str[1]
+    xl.insert(xl.columns.get_loc("제목") + 1, "링크", parts.str[0])
     buf = io.BytesIO()
-    view.to_excel(buf, index=False)
+    xl.to_excel(buf, index=False)
     st.download_button(
         "엑셀로 내려받기",
         data=buf.getvalue(),
@@ -144,12 +152,15 @@ with col_b:
             mode = st.radio("요청 종류", ["1차 분류", "사전검토(1단계)"], horizontal=True)
             if mode == "1차 분류":
                 head = (f"사람인 공고 {len(review)}건 1차 분류 요청 — 공고를 열지 말고 "
-                        "아래 제목·조건만으로 '볼 만함 / 애매 / 아님'과 한 줄 사유를 달아 주세요.")
+                        "아래 제목·조건만으로 '볼 만함 / 애매 / 아님'과 한 줄 사유를 달아 주세요. "
+                        "[ ] 안은 내가 본 직무 유형입니다.")
             else:
-                head = f"사람인 공고 {len(review)}건 사전검토(1단계) 요청"
+                head = (f"사람인 공고 {len(review)}건 사전검토(1단계) 요청. "
+                        "[ ] 안은 내가 본 직무 유형이니 출발점으로 쓰고 본문으로 확인해 주세요.")
             lines = [head]
             for i, r in enumerate(review.itertuples(), 1):
-                line = (f"{i}. {r.company} | {r.title} | {r.location} | {r.experience} | "
+                kind = f"[{r.jobtype}] " if r.jobtype != "-" else ""
+                line = (f"{i}. {kind}{r.company} | {r.title} | {r.location} | {r.experience} | "
                         f"마감 {r.deadline or '미확인'} | {r.url}")
                 if r.memo:
                     line += f" | 메모: {r.memo}"
@@ -166,11 +177,17 @@ edited = st.data_editor(
     hide_index=True,
     disabled=[c for c in view.columns if c not in EDITABLE],
     height=800,
+    column_order=[
+        "상태", "가능성", "유형", "D-day", "메모", "지원이력", "회사", "제목",
+        "경력", "연봉", "마감일", "검색어", "지역", "처음 수집",
+        "공고번호", "게시일", "지원자수",
+    ],
     column_config={
-        "링크": st.column_config.LinkColumn("링크", display_text="열기"),
+        "제목": st.column_config.LinkColumn("제목", display_text=r"#(.*)$", width="large"),
         "상태": st.column_config.SelectboxColumn("상태", options=STATES, required=True),
         "가능성": st.column_config.SelectboxColumn("가능성", options=CHANCES),
-        "메모": st.column_config.TextColumn("메모", width="large"),
+        "유형": st.column_config.SelectboxColumn("유형", options=TYPES),
+        "메모": st.column_config.TextColumn("메모", width="medium"),
     },
 )
 
@@ -178,9 +195,12 @@ edited = st.data_editor(
 changed = (edited[EDITABLE].fillna("") != view[EDITABLE].fillna("")).any(axis=1)
 if changed.any():
     to_db = {v: k for k, v in LABELS.items()}
-    changes = edited.loc[changed].rename(columns=to_db)[["job_id", "state", "chance", "memo"]]
-    changes["chance"] = changes["chance"].replace("-", "")   # DB에는 빈 글자로 저장
-    db.update_status(changes.fillna("").to_dict("records"))
+    changes = edited.loc[changed].rename(columns=to_db)[["job_id", "state", "chance", "memo", "jobtype"]]
+    changes = changes.fillna("")
+    changes["chance"] = changes["chance"].replace("-", "")     # DB에는 빈 글자로 저장
+    changes["jobtype"] = changes["jobtype"].replace("-", "")
+    db.update_status(changes[["job_id", "state", "chance", "memo"]].to_dict("records"))
+    db.update_jobtype(changes[["job_id", "jobtype"]].to_dict("records"))
     st.session_state["saved_msg"] = f"{len(changes)}건 자동 저장"
     st.session_state["editor_ver"] = ver + 1   # 표를 DB 값으로 새로 그린다
     st.rerun()
