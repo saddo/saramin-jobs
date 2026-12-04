@@ -1,0 +1,84 @@
+"""SQLite 저장 모듈 — 공고(jobs)와 내 판단(status)을 따로 보관한다."""
+import sqlite3
+from datetime import datetime
+
+import pandas as pd
+
+DB_PATH = "jobs.db"
+
+
+def connect():
+    return sqlite3.connect(DB_PATH)
+
+
+def init_db():
+    """테이블이 없으면 만든다. 이미 있으면 아무것도 하지 않는다."""
+    with connect() as con:
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS jobs (
+                job_id     TEXT PRIMARY KEY,
+                company    TEXT,
+                title      TEXT,
+                location   TEXT,
+                experience TEXT,
+                salary     TEXT,
+                posted     TEXT,
+                deadline   TEXT,
+                apply_cnt  TEXT,
+                url        TEXT,
+                first_seen TEXT,
+                last_seen  TEXT
+            )
+        """)
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS status (
+                job_id     TEXT PRIMARY KEY,
+                state      TEXT DEFAULT '신규',
+                chance     TEXT DEFAULT '',
+                memo       TEXT DEFAULT '',
+                updated_at TEXT
+            )
+        """)
+
+
+def save_jobs(rows):
+    """공고를 저장하고, 새로 추가된 건수를 돌려준다.
+    이미 있는 공고는 내용만 갱신하고 status는 건드리지 않는다."""
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    new_count = 0
+    with connect() as con:
+        for r in rows:
+            r = {**r, "now": now}
+            # 상태 행은 처음 본 공고일 때만 만든다 (있으면 무시)
+            cur = con.execute(
+                "INSERT OR IGNORE INTO status (job_id) VALUES (:job_id)", r
+            )
+            new_count += cur.rowcount   # 새 공고면 1, 이미 있으면 0
+            # 공고는 없으면 추가, 있으면 바뀔 수 있는 항목만 갱신
+            con.execute("""
+                INSERT INTO jobs (job_id, company, title, location, experience,
+                                  salary, posted, deadline, apply_cnt, url,
+                                  first_seen, last_seen)
+                VALUES (:job_id, :company, :title, :location, :experience,
+                        :salary, :posted, :deadline, :apply_cnt, :url,
+                        :now, :now)
+                ON CONFLICT(job_id) DO UPDATE SET
+                    title     = excluded.title,
+                    deadline  = excluded.deadline,
+                    apply_cnt = excluded.apply_cnt,
+                    last_seen = excluded.last_seen
+            """, r)
+    return new_count
+
+
+def load_jobs():
+    """공고와 상태를 합쳐 표(DataFrame)로 돌려준다."""
+    with connect() as con:
+        return pd.read_sql_query("""
+            SELECT j.job_id, s.state, s.chance, j.company, j.title,
+                   j.location, j.experience, j.salary, j.posted,
+                   j.deadline, j.apply_cnt, j.url, s.memo, j.first_seen
+            FROM jobs j
+            JOIN status s ON s.job_id = j.job_id
+            ORDER BY j.posted DESC
+        """, con)

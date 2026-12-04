@@ -1,39 +1,28 @@
-import json
-import pandas as pd
 import streamlit as st
 
+import db
+import saramin
 
-def flatten(job):
-    """API의 중첩된 공고 1건을 표 한 줄(평평한 dict)로 바꾼다."""
-    pos = job["position"]
-    return {
-        "공고번호": job["id"],
-        "회사": job["company"]["detail"]["name"],
-        "제목": pos["title"],
-        "지역": pos["location"]["name"],
-        "경력": pos["experience-level"]["name"],
-        "연봉": job["salary"]["name"],
-        "게시일": job.get("posting-date", "")[:10],
-        "마감일": job.get("expiration-date", "")[:10],
-        "지원자수": job.get("apply-cnt", ""),
-        "링크": job["url"],
-    }
-
-
-# 1) 가짜 데이터 읽기 (8단계에서 API 호출로 바뀔 부분)
-with open("sample_jobs.json", encoding="utf-8") as f:
-    data = json.load(f)
-
-# 2) 공고마다 flatten 해서 표로 만들기
-rows = [flatten(job) for job in data["jobs"]["job"]]
-df = pd.DataFrame(rows)
-
-# 3) 화면 그리기
 st.set_page_config(page_title="사람인 공고 관리", layout="wide")
+
+# 1) DB 준비 → 2) 공고를 가져와 저장 → 3) DB에서 읽기
+db.init_db()
+new_count = db.save_jobs(saramin.load_sample())
+df = db.load_jobs()
+
+# 화면에 보일 한글 열 이름
+LABELS = {
+    "job_id": "공고번호", "state": "상태", "chance": "가능성",
+    "company": "회사", "title": "제목", "location": "지역",
+    "experience": "경력", "salary": "연봉", "posted": "게시일",
+    "deadline": "마감일", "apply_cnt": "지원자수", "url": "링크",
+    "memo": "메모", "first_seen": "처음 수집",
+}
+
 st.title("사람인 공고 관리")
-st.write(f"공고 {len(df)}건")
+st.write(f"전체 {len(df)}건 · 이번 실행에서 새로 추가 {new_count}건")
 st.dataframe(
-    df,
+    df.rename(columns=LABELS),
     hide_index=True,
     column_config={"링크": st.column_config.LinkColumn("링크", display_text="열기")},
 )
