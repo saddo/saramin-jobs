@@ -1,54 +1,56 @@
-import applied
-import db
-import saramin
 import io
 from datetime import date
 
 import streamlit as st
 
-import db
-import saramin
-import streamlit as st
-
+import applied
 import db
 import saramin
 
 st.set_page_config(page_title="사람인 공고 관리", layout="wide")
-
-# 1) DB 준비 → 2) 공고를 가져와 저장 → 3) DB에서 읽기
+st.title("사람인 공고 관리")
 db.init_db()
-new_count = db.save_jobs(saramin.load_sample())
+
+# ★ 수집은 버튼을 누를 때만 한다
+col1, col2, _ = st.columns([1, 1, 4])
+if col1.button("사람인에서 수집", type="primary"):
+    try:
+        with st.spinner("수집 중... 1분 정도 걸릴 수 있습니다"):
+            rows = saramin.fetch_all()
+        new_count = db.save_jobs(rows)
+        st.success(f"받은 공고 {len(rows)}건 · 새 공고 {new_count}건")
+    except saramin.SaraminError as e:
+        st.error(str(e))
+if col2.button("가짜 데이터 넣기 (연습용)"):
+    new_count = db.save_jobs(saramin.load_sample())
+    st.info(f"가짜 데이터 저장 · 새 공고 {new_count}건")
+
 df = db.load_jobs()
 
-# 지원이력 업체 표시 (회사 열 앞, 4번째 자리에 넣는다)
+# 지원이력 업체 표시
 applied_set = applied.load_applied()
 df.insert(3, "applied", [
     "✅ 지원함" if applied.normalize(c) in applied_set else ""
     for c in df["company"]
 ])
 
-# 화면에 보일 한글 열 이름
 LABELS = {
     "job_id": "공고번호", "state": "상태", "chance": "가능성",
     "applied": "지원이력",
     "company": "회사", "title": "제목", "location": "지역",
     "experience": "경력", "salary": "연봉", "posted": "게시일",
-    "deadline": "마감일", "apply_cnt": "지원자수", "url": "링크",
-    "memo": "메모", "first_seen": "처음 수집",
+    "deadline": "마감일", "apply_cnt": "지원자수", "keyword": "검색어",  # ★
+    "url": "링크", "memo": "메모", "first_seen": "처음 수집",
 }
-
 STATES = ["신규", "검토", "진행", "제출", "DROP"]
 CHANCES = ["", "상", "중", "하"]
 EDITABLE = ["상태", "가능성", "메모"]
 
-st.title("사람인 공고 관리")
-st.write(f"전체 {len(df)}건 · 이번 실행에서 새로 추가 {new_count}건")
+st.write(f"전체 {len(df)}건")   # ★
 
-# 상태로 거르기 (DROP은 기본으로 숨김)
 picked = st.multiselect("상태 필터", STATES, default=["신규", "검토", "진행", "제출"])
 view = df[df["state"].isin(picked)].rename(columns=LABELS)
 
-# 편집 가능한 표: 상태·가능성·메모만 고칠 수 있다
 edited = st.data_editor(
     view,
     hide_index=True,
@@ -61,13 +63,12 @@ edited = st.data_editor(
     },
 )
 
-if st.button("변경 내용 저장", type="primary"):
-    to_db = {v: k for k, v in LABELS.items()}          # 한글 열 이름을 다시 영어로
+if st.button("변경 내용 저장"):   # ★ 강조 색은 수집 버튼으로 옮김
+    to_db = {v: k for k, v in LABELS.items()}
     changes = edited.rename(columns=to_db)[["job_id", "state", "chance", "memo"]]
     db.update_status(changes.fillna("").to_dict("records"))
     st.success(f"{len(changes)}건 저장했습니다.")
 
-# 엑셀 내보내기 (저장된 최신 내용 기준)
 buf = io.BytesIO()
 db.load_jobs().rename(columns=LABELS).to_excel(buf, index=False, sheet_name="공고")
 st.download_button(

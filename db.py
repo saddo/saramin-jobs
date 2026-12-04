@@ -39,6 +39,10 @@ def init_db():
                 updated_at TEXT
             )
         """)
+        # ★ 기존 DB에 검색어 열이 없으면 추가한다 (DB를 지우지 않고 구조만 바꾸기)
+        cols = [row[1] for row in con.execute("PRAGMA table_info(jobs)")]
+        if "keyword" not in cols:
+            con.execute("ALTER TABLE jobs ADD COLUMN keyword TEXT")
 
 
 def save_jobs(rows):
@@ -48,7 +52,7 @@ def save_jobs(rows):
     new_count = 0
     with connect() as con:
         for r in rows:
-            r = {**r, "now": now}
+            r = {"keyword": "", **r, "now": now}   # ★ 검색어가 없으면 빈칸
             # 상태 행은 처음 본 공고일 때만 만든다 (있으면 무시)
             cur = con.execute(
                 "INSERT OR IGNORE INTO status (job_id) VALUES (:job_id)", r
@@ -58,14 +62,15 @@ def save_jobs(rows):
             con.execute("""
                 INSERT INTO jobs (job_id, company, title, location, experience,
                                   salary, posted, deadline, apply_cnt, url,
-                                  first_seen, last_seen)
+                                  first_seen, last_seen, keyword)
                 VALUES (:job_id, :company, :title, :location, :experience,
                         :salary, :posted, :deadline, :apply_cnt, :url,
-                        :now, :now)
+                        :now, :now, :keyword)
                 ON CONFLICT(job_id) DO UPDATE SET
                     title     = excluded.title,
                     deadline  = excluded.deadline,
                     apply_cnt = excluded.apply_cnt,
+                    keyword   = excluded.keyword,
                     last_seen = excluded.last_seen
             """, r)
     return new_count
@@ -74,14 +79,20 @@ def save_jobs(rows):
 def load_jobs():
     """공고와 상태를 합쳐 표(DataFrame)로 돌려준다."""
     with connect() as con:
-        return pd.read_sql_query("""
+        df = pd.read_sql_query("""
             SELECT j.job_id, s.state, s.chance, j.company, j.title,
                    j.location, j.experience, j.salary, j.posted,
-                   j.deadline, j.apply_cnt, j.url, s.memo, j.first_seen
+                   j.deadline, j.apply_cnt, j.keyword, j.url, s.memo,
+                   j.first_seen
             FROM jobs j
             JOIN status s ON s.job_id = j.job_id
             ORDER BY j.posted DESC
         """, con)
+    # ★ 지원자수를 숫자로 (엑셀에서 숫자 정렬이 되도록)
+    df["apply_cnt"] = pd.to_numeric(df["apply_cnt"], errors="coerce")
+    return df
+
+
 def update_status(changes):
     """화면에서 고친 상태·가능성·메모를 저장한다.
     changes: [{"job_id": ..., "state": ..., "chance": ..., "memo": ...}, ...]"""
