@@ -1,0 +1,57 @@
+{
+  "jobs": {
+    "count": 3,
+    "start": 0,
+    "total": 3,
+    "job": [
+      {
+        "id": "90000001",
+        "url": "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=90000001",
+        "active": 1,
+        "company": {"detail": {"name": "가나테크(주)"}},
+        "position": {
+          "title": "정부과제 기획 및 사업관리 경력직",
+          "location": {"code": "105000", "name": "대전 > 유성구"},
+          "job-type": {"code": "1", "name": "정규직"},
+          "experience-level": {"code": 2, "min": 10, "max": 0, "name": "경력 10년 이상"}
+        },
+        "salary": {"code": "0", "name": "면접 후 결정"},
+        "posting-date": "2026-12-03T09:00:00+0900",
+        "expiration-date": "2026-12-20T23:59:59+0900",
+        "apply-cnt": "12"
+      },
+      {
+        "id": "90000002",
+        "url": "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=90000002",
+        "active": 1,
+        "company": {"detail": {"name": "다라로보틱스"}},
+        "position": {
+          "title": "로봇 자동화 PM (부장급)",
+          "location": {"code": "118000", "name": "세종 > 세종시"},
+          "job-type": {"code": "1", "name": "정규직"},
+          "experience-level": {"code": 2, "min": 15, "max": 0, "name": "경력 15년 이상"}
+        },
+        "salary": {"code": "0", "name": "회사내규에 따름"},
+        "posting-date": "2026-12-02T10:30:00+0900",
+        "expiration-date": "2026-12-31T23:59:59+0900",
+        "apply-cnt": "27"
+      },
+      {
+        "id": "90000003",
+        "url": "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=90000003",
+        "active": 1,
+        "company": {"detail": {"name": "마바시스템"}},
+        "position": {
+          "title": "기술영업 팀장 (장비)",
+          "location": {"code": "114000", "name": "충북 > 청주시 흥덕구"},
+          "job-type": {"code": "1", "name": "정규직"},
+          "experience-level": {"code": 2, "min": 7, "max": 0, "name": "경력 7년 이상"}
+        },
+        "salary": {"code": "0", "name": "면접 후 결정"},
+        "posting-date": "2026-12-01T14:00:00+0900",
+        "expiration-date": "2026-12-15T23:59:59+0900",
+        "apply-cnt": "40"
+      }
+    ]
+  }
+}
