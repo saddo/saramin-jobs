@@ -22,6 +22,18 @@ def label(text):
     )
 
 
+def dday(deadline):
+    """마감일 → 'D-5', 'D-day', '마감'. 3일 이내는 빨간 점. 날짜가 아니면 빈칸"""
+    try:
+        left = (date.fromisoformat(deadline) - date.today()).days
+    except (TypeError, ValueError):
+        return ""   # '채용시' 같은 글자
+    if left < 0:
+        return "마감"
+    text = "D-day" if left == 0 else f"D-{left}"
+    return f"🔴 {text}" if left <= 3 else text
+
+
 # 직전 실행에서 자동 저장한 결과 알림
 msg = st.session_state.pop("saved_msg", None)
 if msg:
@@ -69,10 +81,11 @@ df.insert(3, "applied", [
     "✅ 지원함" if applied.normalize(c) in applied_set else ""
     for c in df["company"]
 ])
+df.insert(3, "dday", [dday(d) for d in df["deadline"]])          # 가능성 오른쪽에 D-day
 df.insert(df.columns.get_loc("title") + 1, "url", df.pop("url"))   # 링크를 제목 옆으로
 
 LABELS = {
-    "job_id": "공고번호", "state": "상태", "chance": "가능성",
+    "job_id": "공고번호", "state": "상태", "chance": "가능성", "dday": "D-day",
     "applied": "지원이력",
     "company": "회사", "title": "제목", "location": "지역",
     "experience": "경력", "salary": "연봉", "posted": "게시일",
