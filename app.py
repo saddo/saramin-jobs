@@ -97,6 +97,22 @@ CHANCES = ["-", "상", "중", "하"]
 EDITABLE = ["상태", "가능성", "메모"]
 
 label(f"전체 {len(df)}건")
+# 키워드별 건수: 어떤 키워드가 너무 넓은지 판단
+with st.expander("키워드별 건수"):
+    kw = df.assign(kw=df["keyword"].fillna("").str.split(", ")).explode("kw")
+    kw = kw[kw["kw"] != ""]
+    latest_day = df["first_seen"].str[:10].max()
+    table = kw.groupby("kw").agg(
+        전체=("job_id", "count"),
+        최근수집=("first_seen", lambda s: (s.str[:10] == latest_day).sum()),
+        DROP=("state", lambda s: (s == "DROP").sum()),
+    )
+    table["남은 공고"] = table["전체"] - table["DROP"]
+    table["DROP 비율"] = (table["DROP"] / table["전체"] * 100).round().astype(int).astype(str) + "%"
+    table.index.name = "키워드"
+    st.dataframe(table.sort_values("전체", ascending=False))
+    st.caption("최근수집이 매일 100에 가깝거나 DROP 비율이 높으면 너무 넓은 키워드입니다.")
+
 
 label("상태 필터")
 picked = st.multiselect("상태 필터", STATES, default=["신규", "검토", "진행", "제출"],
