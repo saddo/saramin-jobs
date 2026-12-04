@@ -82,3 +82,15 @@ def load_jobs():
             JOIN status s ON s.job_id = j.job_id
             ORDER BY j.posted DESC
         """, con)
+def update_status(changes):
+    """화면에서 고친 상태·가능성·메모를 저장한다.
+    changes: [{"job_id": ..., "state": ..., "chance": ..., "memo": ...}, ...]"""
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    with connect() as con:
+        for c in changes:
+            con.execute("""
+                UPDATE status
+                SET state = :state, chance = :chance, memo = :memo,
+                    updated_at = :now
+                WHERE job_id = :job_id
+            """, {**c, "now": now})

@@ -1,3 +1,10 @@
+import io
+from datetime import date
+
+import streamlit as st
+
+import db
+import saramin
 import streamlit as st
 
 import db
@@ -19,10 +26,42 @@ LABELS = {
     "memo": "메모", "first_seen": "처음 수집",
 }
 
+STATES = ["신규", "검토", "진행", "제출", "DROP"]
+CHANCES = ["", "상", "중", "하"]
+EDITABLE = ["상태", "가능성", "메모"]
+
 st.title("사람인 공고 관리")
 st.write(f"전체 {len(df)}건 · 이번 실행에서 새로 추가 {new_count}건")
-st.dataframe(
-    df.rename(columns=LABELS),
+
+# 상태로 거르기 (DROP은 기본으로 숨김)
+picked = st.multiselect("상태 필터", STATES, default=["신규", "검토", "진행", "제출"])
+view = df[df["state"].isin(picked)].rename(columns=LABELS)
+
+# 편집 가능한 표: 상태·가능성·메모만 고칠 수 있다
+edited = st.data_editor(
+    view,
     hide_index=True,
-    column_config={"링크": st.column_config.LinkColumn("링크", display_text="열기")},
+    disabled=[c for c in view.columns if c not in EDITABLE],
+    column_config={
+        "링크": st.column_config.LinkColumn("링크", display_text="열기"),
+        "상태": st.column_config.SelectboxColumn("상태", options=STATES, required=True),
+        "가능성": st.column_config.SelectboxColumn("가능성", options=CHANCES),
+        "메모": st.column_config.TextColumn("메모", width="large"),
+    },
+)
+
+if st.button("변경 내용 저장", type="primary"):
+    to_db = {v: k for k, v in LABELS.items()}          # 한글 열 이름을 다시 영어로
+    changes = edited.rename(columns=to_db)[["job_id", "state", "chance", "memo"]]
+    db.update_status(changes.fillna("").to_dict("records"))
+    st.success(f"{len(changes)}건 저장했습니다.")
+
+# 엑셀 내보내기 (저장된 최신 내용 기준)
+buf = io.BytesIO()
+db.load_jobs().rename(columns=LABELS).to_excel(buf, index=False, sheet_name="공고")
+st.download_button(
+    "엑셀로 내보내기",
+    data=buf.getvalue(),
+    file_name=f"사람인공고_{date.today():%Y%m%d}.xlsx",
+    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 )
