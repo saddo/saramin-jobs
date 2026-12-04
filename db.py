@@ -91,7 +91,7 @@ def load_jobs():
                    j.first_seen
             FROM jobs j
             JOIN status s ON s.job_id = j.job_id
-            ORDER BY j.posted DESC
+            ORDER BY substr(j.first_seen, 1, 10) DESC, j.deadline
         """, con)
     # ★ 지원자수를 숫자로 (엑셀에서 숫자 정렬이 되도록)
     df["apply_cnt"] = pd.to_numeric(df["apply_cnt"], errors="coerce")
