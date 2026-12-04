@@ -17,3 +17,12 @@ def load_applied():
         return set()
     lines = LIST_PATH.read_text(encoding="utf-8").splitlines()
     return {normalize(x) for x in lines if x.strip() and not x.startswith("#")}
+EXCLUDE_PATH = Path("excluded_words.txt")
+
+
+def load_excluded():
+    """제외어 목록. 공고 제목에 이 단어가 있으면 자동 DROP"""
+    if not EXCLUDE_PATH.exists():
+        return []
+    lines = EXCLUDE_PATH.read_text(encoding="utf-8").splitlines()
+    return [w.strip() for w in lines if w.strip() and not w.strip().startswith("#")]

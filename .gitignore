@@ -7,3 +7,4 @@ output/
 applied_companies.txt
 *.html
 Go.bat
+excluded_words.txt

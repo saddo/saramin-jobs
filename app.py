@@ -27,6 +27,11 @@ msg = st.session_state.pop("saved_msg", None)
 if msg:
     st.toast(msg)
 
+# 제외어 자동 DROP: 제목에 제외어가 있는 신규 공고를 숨긴다
+dropped = db.auto_drop(applied.load_excluded())
+if dropped:
+    st.toast(f"제외어로 {dropped}건 DROP")
+
 # 수집 버튼 (API 승인 후 사용)
 if st.button("사람인에서 수집", type="primary"):
     try:

@@ -110,3 +110,22 @@ def update_status(changes):
                     updated_at = :now
                 WHERE job_id = :job_id
             """, {**c, "now": now})
+def auto_drop(words):
+    """제목에 제외어가 있는 '신규' 공고를 DROP으로 바꾸고, 걸린 단어를 메모에 남긴다."""
+    if not words:
+        return 0
+    conn = connect()
+    count = 0
+    for w in words:
+        cur = conn.execute(
+            """UPDATE status
+               SET state = 'DROP', memo = '제외어: ' || ?,
+                   updated_at = datetime('now', 'localtime')
+               WHERE state = '신규' AND COALESCE(memo, '') = ''
+                 AND job_id IN (SELECT job_id FROM jobs WHERE instr(title, ?) > 0)""",
+            (w, w),
+        )
+        count += cur.rowcount
+    conn.commit()
+    conn.close()
+    return count
