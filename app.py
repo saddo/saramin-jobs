@@ -1,12 +1,15 @@
 """사람인 공고 관리 웹앱"""
 import io
-from datetime import date
+import os
+import time
+from datetime import date, datetime
 
 import streamlit as st
 
 import applied
 import db
 import saramin
+import sync
 
 st.set_page_config(page_title="사람인 공고 관리", layout="wide")
 st.title("사람인 공고 관리")
@@ -35,6 +38,14 @@ def dday(deadline):
     return f"🔴 {text}" if left <= 3 else text
 
 
+def save_remote():
+    """DB가 바뀌면 Z:에도 저장 (다른 PC에서 같은 내용을 보도록)"""
+    if sync.push():
+        st.session_state["pushed_at"] = datetime.now().strftime("%H:%M:%S")
+    else:
+        st.toast("Z: 드라이브에 닿지 않아 저장하지 못했습니다.")
+
+
 # 직전 실행에서 자동 저장한 결과 알림
 msg = st.session_state.pop("saved_msg", None)
 if msg:
@@ -44,16 +55,29 @@ if msg:
 dropped = db.auto_drop(applied.load_excluded())
 if dropped:
     st.toast(f"제외어로 {dropped}건 DROP")
+    save_remote()
 
-# 수집 버튼 (API 승인 후 사용)
-if st.button("사람인에서 수집", type="primary"):
+# 맨 위 버튼: 수집 / 작업 종료
+col1, col2, col3 = st.columns([1, 1, 4])
+if col1.button("사람인에서 수집", type="primary"):
     try:
         with st.spinner("수집 중... 1분 정도 걸릴 수 있습니다"):
             rows = saramin.fetch_all()
         new_count = db.save_jobs(rows)
+        save_remote()
         st.success(f"받은 공고 {len(rows)}건 · 새 공고 {new_count}건")
     except saramin.SaraminError as e:
         st.error(str(e))
+if col2.button("작업 종료"):
+    ok = sync.push()
+    sync.release()
+    if ok:
+        st.success("Z:에 저장하고 잠금을 풀었습니다. 이 브라우저 탭을 닫으세요.")
+    else:
+        st.error("Z:에 닿지 않아 저장하지 못했습니다. 이 PC의 파일은 그대로 있습니다.")
+    time.sleep(1.5)
+    os._exit(0)   # 앱 서버 종료
+col3.caption(f"Z: 마지막 저장 {st.session_state.get('pushed_at', '이번 실행에서는 아직 없음')}")
 
 # 사람인 검색 결과 파일 올리기 (API 없이 일괄 등록)
 with st.expander("사람인 검색 결과 파일 올리기", expanded=True):
@@ -69,6 +93,7 @@ with st.expander("사람인 검색 결과 파일 올리기", expanded=True):
             total += len(rows)
             new_total += db.save_jobs(rows)
             st.write(f"- {f.name}: {len(rows)}건")
+        save_remote()
         st.success(f"읽은 공고 {total}건 · 새 공고 {new_total}건")
 
 # 표에 보여줄 데이터
@@ -191,7 +216,7 @@ edited = st.data_editor(
     },
 )
 
-# 자동 저장: 바뀐 행만 찾아 바로 DB에 저장
+# 자동 저장: 바뀐 행만 찾아 바로 DB에 저장하고 Z:에도 저장
 changed = (edited[EDITABLE].fillna("") != view[EDITABLE].fillna("")).any(axis=1)
 if changed.any():
     to_db = {v: k for k, v in LABELS.items()}
@@ -201,6 +226,7 @@ if changed.any():
     changes["jobtype"] = changes["jobtype"].replace("-", "")
     db.update_status(changes[["job_id", "state", "chance", "memo"]].to_dict("records"))
     db.update_jobtype(changes[["job_id", "jobtype"]].to_dict("records"))
+    save_remote()
     st.session_state["saved_msg"] = f"{len(changes)}건 자동 저장"
     st.session_state["editor_ver"] = ver + 1   # 표를 DB 값으로 새로 그린다
     st.rerun()
