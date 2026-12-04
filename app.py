@@ -12,6 +12,21 @@ st.set_page_config(page_title="사람인 공고 관리", layout="wide")
 st.title("사람인 공고 관리")
 db.init_db()
 
+
+def label(text):
+    """화면 소제목: 진한 오렌지 바탕 + 흰 굵은 글자"""
+    st.markdown(
+        f"<span style='background:#D35400;color:white;font-weight:700;"
+        f"padding:3px 10px;border-radius:6px'>{text}</span>",
+        unsafe_allow_html=True,
+    )
+
+
+# 직전 실행에서 자동 저장한 결과 알림
+msg = st.session_state.pop("saved_msg", None)
+if msg:
+    st.toast(msg)
+
 # 수집 버튼 (API 승인 후 사용)
 if st.button("사람인에서 수집", type="primary"):
     try:
@@ -63,19 +78,25 @@ STATES = ["신규", "검토", "진행", "제출", "DROP"]
 CHANCES = ["-", "상", "중", "하"]
 EDITABLE = ["상태", "가능성", "메모"]
 
-st.write(f"전체 {len(df)}건")
+label(f"전체 {len(df)}건")
 
-picked = st.multiselect("상태 필터", STATES, default=["신규", "검토", "진행", "제출"])
+label("상태 필터")
+picked = st.multiselect("상태 필터", STATES, default=["신규", "검토", "진행", "제출"],
+                        label_visibility="collapsed")
 only_new = st.checkbox("가장 최근에 수집한 날의 새 공고만 보기", value=True)
 view = df[df["state"].isin(picked)]
 if only_new:
     latest = df["first_seen"].str[:10].max()   # 가장 최근 수집 날짜
     view = view[view["first_seen"].str[:10] == latest]
-st.write(f"표시 {len(view)}건")
+label(f"표시 {len(view)}건 · 고치면 바로 저장됩니다")
 view = view.rename(columns=LABELS)
+
+# 저장할 때마다 표를 새로 그리기 위한 번호
+ver = st.session_state.setdefault("editor_ver", 0)
 
 edited = st.data_editor(
     view,
+    key=f"editor_{ver}",
     hide_index=True,
     disabled=[c for c in view.columns if c not in EDITABLE],
     height=800,
@@ -87,12 +108,16 @@ edited = st.data_editor(
     },
 )
 
-if st.button("변경 내용 저장"):
+# 자동 저장: 바뀐 행만 찾아 바로 DB에 저장
+changed = (edited[EDITABLE].fillna("") != view[EDITABLE].fillna("")).any(axis=1)
+if changed.any():
     to_db = {v: k for k, v in LABELS.items()}
-    changes = edited.rename(columns=to_db)[["job_id", "state", "chance", "memo"]]
+    changes = edited.loc[changed].rename(columns=to_db)[["job_id", "state", "chance", "memo"]]
     changes["chance"] = changes["chance"].replace("-", "")   # DB에는 빈 글자로 저장
     db.update_status(changes.fillna("").to_dict("records"))
-    st.success(f"{len(changes)}건 저장했습니다.")
+    st.session_state["saved_msg"] = f"{len(changes)}건 자동 저장"
+    st.session_state["editor_ver"] = ver + 1   # 표를 DB 값으로 새로 그린다
+    st.rerun()
 
 # 엑셀로 내려받기
 buf = io.BytesIO()
