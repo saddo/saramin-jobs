@@ -147,11 +147,19 @@ label("상태 필터")
 picked = st.multiselect("상태 필터", STATES, default=["신규", "검토", "진행", "제출"],
                         label_visibility="collapsed")
 only_new = st.checkbox("가장 최근에 수집한 날의 새 공고만 보기", value=True)
+hide_closed = st.checkbox("마감 지난 공고 숨기기", value=True)
 view = df[df["state"].isin(picked)]
 if only_new:
     latest = df["first_seen"].str[:10].max()   # 가장 최근 수집 날짜
     view = view[view["first_seen"].str[:10] == latest]
-label(f"표시 {len(view)}건 · 고치면 바로 저장됩니다")
+hidden = 0
+if hide_closed:
+    today = date.today().isoformat()
+    is_date = view["deadline"].fillna("").str.match(r"\d{4}-\d{2}-\d{2}")
+    closed = is_date & (view["deadline"] < today)   # '채용시'는 날짜가 아니라 남는다
+    hidden = int(closed.sum())
+    view = view[~closed]
+label(f"표시 {len(view)}건 · 마감 {hidden}건 숨김 · 고치면 바로 저장됩니다")
 view = view.drop(columns=["title", "url"]).rename(columns=LABELS)
 
 # 표 위 도구: 엑셀 내려받기 / 검토 목록 내보내기
