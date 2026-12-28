@@ -143,11 +143,29 @@ with st.expander("키워드별 건수"):
     st.dataframe(table.sort_values("전체", ascending=False))
     st.caption("최근수집이 매일 100에 가깝거나 DROP 비율이 높으면 너무 넓은 키워드입니다.")
 
+def exp_key(t):
+    """경력 칸 → 정렬 순서. 작을수록 위. (묶음, 값1, 값2)"""
+    t = (t or "").replace(" ", "")
+    if t.startswith("경력") and t.endswith("년↑") and t[2:-2].isdigit():
+        return (0, -int(t[2:-2]), 0)          # 상한 없음: 최소 연차 높은 순
+    if t in ("경력", "경력무관"):
+        return (1, 0, 0)                      # 상한 없음
+    if t.startswith("경력") and t.endswith("년") and "~" in t:
+        lo, hi = t[2:-1].split("~", 1)
+        if lo.isdigit() and hi.isdigit():
+            return (2, -int(hi), -int(lo))    # 상한 있음: 상한 높은 순
+    if t == "신입·경력":
+        return (3, 0, 0)
+    return (4, 0, 0)                          # 신입 등
+
+
 label("상태 필터")
 picked = st.multiselect("상태 필터", STATES, default=["신규", "검토", "진행", "제출"],
                         label_visibility="collapsed")
 only_new = st.checkbox("가장 최근에 수집한 날의 새 공고만 보기", value=True)
 hide_closed = st.checkbox("마감 지난 공고 숨기기", value=True)
+exp_mode = st.radio("경력 보기", ["상한 높은 순", "상한 없는 것만", "수집 순서 그대로"],
+                    horizontal=True)
 view = df[df["state"].isin(picked)]
 if only_new:
     latest = df["first_seen"].str[:10].max()   # 가장 최근 수집 날짜
@@ -159,7 +177,13 @@ if hide_closed:
     closed = is_date & (view["deadline"] < today)   # '채용시'는 날짜가 아니라 남는다
     hidden = int(closed.sum())
     view = view[~closed]
+if exp_mode != "수집 순서 그대로":
+    keys = {i: exp_key(t) for i, t in view["experience"].items()}
+    if exp_mode == "상한 없는 것만":
+        view = view[[keys[i][0] <= 1 for i in view.index]]
+    view = view.loc[sorted(view.index, key=lambda i: keys[i])]   # 같은 묶음은 원래 순서 유지
 label(f"표시 {len(view)}건 · 마감 {hidden}건 숨김 · 고치면 바로 저장됩니다")
+
 view = view.drop(columns=["title", "url"]).rename(columns=LABELS)
 
 # 표 위 도구: 엑셀 내려받기 / 검토 목록 내보내기
