@@ -46,16 +46,10 @@ def save_remote():
         st.toast("Z: 드라이브에 닿지 않아 저장하지 못했습니다.")
 
 
-# 직전 실행에서 자동 저장한 결과 알림
-msg = st.session_state.pop("saved_msg", None)
-if msg:
-    st.toast(msg)
+def data_changed():
+    """수집·등록·DROP 등으로 DB가 바뀌었으니 표를 새로 만들라는 표시"""
+    st.session_state["data_ver"] = st.session_state.get("data_ver", 0) + 1
 
-# 제외어 자동 DROP: 제목에 제외어가 있는 신규 공고를 숨긴다
-dropped = db.auto_drop(applied.load_excluded())
-if dropped:
-    st.toast(f"제외어로 {dropped}건 DROP")
-    save_remote()
 
 # 맨 위 버튼: 수집 / 작업 종료
 col1, col2, col3 = st.columns([1, 1, 4])
@@ -65,6 +59,7 @@ if col1.button("사람인에서 수집", type="primary"):
             rows = saramin.fetch_all()
         new_count = db.save_jobs(rows)
         save_remote()
+        data_changed()
         st.success(f"받은 공고 {len(rows)}건 · 새 공고 {new_count}건")
     except saramin.SaraminError as e:
         st.error(str(e))
@@ -94,7 +89,15 @@ with st.expander("사람인 검색 결과 파일 올리기", expanded=True):
             new_total += db.save_jobs(rows)
             st.write(f"- {f.name}: {len(rows)}건")
         save_remote()
+        data_changed()
         st.success(f"읽은 공고 {total}건 · 새 공고 {new_total}건")
+
+# 제외어 자동 DROP: 제목에 제외어가 있는 신규 공고를 숨긴다 (등록 직후 것까지)
+dropped = db.auto_drop(applied.load_excluded())
+if dropped:
+    st.toast(f"제외어로 {dropped}건 DROP")
+    save_remote()
+    data_changed()
 
 # 표에 보여줄 데이터
 df = db.load_jobs()
@@ -102,8 +105,10 @@ df["memo"] = df["memo"].fillna("")
 df["chance"] = df["chance"].fillna("").replace("", "-")     # 빈 가능성은 화면에만 "-"로
 df["jobtype"] = df["jobtype"].fillna("").replace("", "-")   # 빈 유형도 "-"로
 
-# 지원이력 업체 표시
-applied_set = applied.load_applied()
+# 지원이력 업체 표시: 목록 파일 + 앱에서 상태를 '제출'로 바꾼 공고의 회사
+applied_set = applied.load_applied() | {
+    applied.normalize(c) for c in df.loc[df["state"] == "제출", "company"]
+}
 df.insert(3, "applied", [
     "✅ 지원함" if applied.normalize(c) in applied_set else ""
     for c in df["company"]
@@ -148,14 +153,16 @@ def exp_key(t):
     t = (t or "").replace(" ", "")
     if t.startswith("경력") and t.endswith("년↑") and t[2:-2].isdigit():
         return (0, -int(t[2:-2]), 0)          # 상한 없음: 최소 연차 높은 순
-    if t in ("경력", "경력무관"):
-        return (1, 0, 0)                      # 상한 없음
+    if t == "경력":
+        return (1, 0, 0)                      # 상한 없음 (연차 표시 없음)
     if t.startswith("경력") and t.endswith("년") and "~" in t:
         lo, hi = t[2:-1].split("~", 1)
         if lo.isdigit() and hi.isdigit():
             return (2, -int(hi), -int(lo))    # 상한 있음: 상한 높은 순
+    if t == "경력무관":
+        return (3, 0, 0)                      # 신입도 지원 가능 → 아래로
     if t == "신입·경력":
-        return (3, 0, 0)
+        return (3, 1, 0)
     return (4, 0, 0)                          # 신입 등
 
 
@@ -165,7 +172,7 @@ picked = st.multiselect("상태 필터", STATES, default=["신규", "검토", "�
 only_new = st.checkbox("가장 최근에 수집한 날의 새 공고만 보기", value=True)
 hide_closed = st.checkbox("마감 지난 공고 숨기기", value=True)
 exp_mode = st.radio("경력 보기", ["상한 높은 순", "상한 없는 것만", "수집 순서 그대로"],
-                    horizontal=True)
+                    horizontal=True, help="상한 없음 = 경력N년↑, 경력. 경력무관·신입은 아래로 내립니다.")
 view = df[df["state"].isin(picked)]
 if only_new:
     latest = df["first_seen"].str[:10].max()   # 가장 최근 수집 날짜
@@ -182,12 +189,28 @@ if exp_mode != "수집 순서 그대로":
     if exp_mode == "상한 없는 것만":
         view = view[[keys[i][0] <= 1 for i in view.index]]
     view = view.loc[sorted(view.index, key=lambda i: keys[i])]   # 같은 묶음은 원래 순서 유지
-label(f"표시 {len(view)}건 · 마감 {hidden}건 숨김 · 고치면 바로 저장됩니다")
 
 view = view.drop(columns=["title", "url"]).rename(columns=LABELS)
 
-# 표 위 도구: 엑셀 내려받기 / 검토 목록 내보내기
-col_a, col_b = st.columns([1, 4])
+# 표 고정: 필터와 데이터가 그대로면 처음 만든 표를 계속 쓴다.
+# 고칠 때마다 표를 새로 만들면, 저장하는 사이에 누른 다음 변경이 사라진다.
+sig = (tuple(picked), only_new, hide_closed, exp_mode, st.session_state.get("data_ver", 0))
+if st.session_state.get("view_sig") != sig:
+    st.session_state["view_sig"] = sig
+    st.session_state["view_snap"] = view
+    st.session_state["saved_rows"] = {}
+    st.session_state["editor_ver"] = st.session_state.get("editor_ver", 0) + 1
+view = st.session_state["view_snap"]
+
+label(f"표시 {len(view)}건 · 마감 {hidden}건 숨김 · 고치면 바로 저장됩니다")
+st.caption("DROP 등으로 바꾼 행은 [표 새로 고침]을 누르면 필터에 맞게 정리됩니다.")
+
+
+# 표 위 도구: 엑셀 내려받기 / 표 새로 고침 / 검토 목록 내보내기
+col_a, col_r, col_b = st.columns([1, 1, 4])
+if col_r.button("표 새로 고침"):
+    data_changed()
+    st.rerun()
 with col_a:
     xl = view.copy()
     parts = xl["제목"].str.split("#", n=1)           # 엑셀에는 제목과 링크를 따로
@@ -203,6 +226,9 @@ with col_a:
 with col_b:
     with st.expander("검토 목록 내보내기 (Claude 사전검토용)"):
         review = df[df["state"] == "검토"]
+        if hide_closed:   # 표와 같은 기준으로 마감 지난 공고는 빼고 내보낸다
+            is_date = review["deadline"].fillna("").str.match(r"\d{4}-\d{2}-\d{2}")
+            review = review[~(is_date & (review["deadline"] < date.today().isoformat()))]
         if review.empty:
             st.caption("상태가 '검토'인 공고가 없습니다.")
         else:
@@ -219,14 +245,16 @@ with col_b:
                 kind = f"[{r.jobtype}] " if r.jobtype != "-" else ""
                 line = (f"{i}. {kind}{r.company} | {r.title} | {r.location} | {r.experience} | "
                         f"마감 {r.deadline or '미확인'} | {r.url}")
+                if r.applied:
+                    line += " | 지원이력 있는 회사"
                 if r.memo:
                     line += f" | 메모: {r.memo}"
                 lines.append(line)
             st.code("\n".join(lines), language=None)
             st.caption("오른쪽 위 복사 버튼으로 복사해 Claude에 붙여넣으세요.")
 
-# 저장할 때마다 표를 새로 그리기 위한 번호
-ver = st.session_state.setdefault("editor_ver", 0)
+# 표 번호: 필터나 데이터가 바뀔 때만 올라간다 (위 '표 고정' 참조)
+ver = st.session_state.get("editor_ver", 0)
 
 edited = st.data_editor(
     view,
@@ -248,17 +276,19 @@ edited = st.data_editor(
     },
 )
 
-# 자동 저장: 바뀐 행만 찾아 바로 DB에 저장하고 Z:에도 저장
-changed = (edited[EDITABLE].fillna("") != view[EDITABLE].fillna("")).any(axis=1)
-if changed.any():
-    to_db = {v: k for k, v in LABELS.items()}
-    changes = edited.loc[changed].rename(columns=to_db)[["job_id", "state", "chance", "memo", "jobtype"]]
-    changes = changes.fillna("")
-    changes["chance"] = changes["chance"].replace("-", "")     # DB에는 빈 글자로 저장
-    changes["jobtype"] = changes["jobtype"].replace("-", "")
-    db.update_status(changes[["job_id", "state", "chance", "memo"]].to_dict("records"))
-    db.update_jobtype(changes[["job_id", "jobtype"]].to_dict("records"))
+# 자동 저장: 표는 그대로 두고, 아직 저장하지 않은 변경만 DB와 Z:에 저장한다
+to_db = {v: k for k, v in LABELS.items()}
+cur = edited.rename(columns=to_db)[["job_id", "state", "chance", "memo", "jobtype"]].fillna("")
+cur["chance"] = cur["chance"].replace("-", "")     # DB에는 빈 글자로 저장
+cur["jobtype"] = cur["jobtype"].replace("-", "")
+saved = st.session_state.setdefault("saved_rows", {})
+touched = (edited[EDITABLE].fillna("") != view[EDITABLE].fillna("")).any(axis=1)
+touched |= cur["job_id"].isin(list(saved))         # 되돌린 행도 다시 저장
+new = [r for r in cur[touched].to_dict("records") if saved.get(r["job_id"]) != r]
+if new:
+    db.update_status([{k: r[k] for k in ("job_id", "state", "chance", "memo")} for r in new])
+    db.update_jobtype([{k: r[k] for k in ("job_id", "jobtype")} for r in new])
+    for r in new:
+        saved[r["job_id"]] = r
     save_remote()
-    st.session_state["saved_msg"] = f"{len(changes)}건 자동 저장"
-    st.session_state["editor_ver"] = ver + 1   # 표를 DB 값으로 새로 그린다
-    st.rerun()
+    st.toast(f"{len(new)}건 저장")
