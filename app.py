@@ -229,6 +229,10 @@ with col_b:
         if hide_closed:   # 표와 같은 기준으로 마감 지난 공고는 빼고 내보낸다
             is_date = review["deadline"].fillna("").str.match(r"\d{4}-\d{2}-\d{2}")
             review = review[~(is_date & (review["deadline"] < date.today().isoformat()))]
+        if exp_mode == "상한 없는 것만":   # 표와 같은 경력 기준 (경력무관·신입 제외)
+            review = review[[exp_key(t)[0] <= 1 for t in review["experience"]]]
+        if exp_mode != "수집 순서 그대로":   # 표와 같은 순서 (상한 없는 것 → 상한 높은 순)
+            review = review.loc[sorted(review.index, key=lambda i: exp_key(review.at[i, "experience"]))]
         if review.empty:
             st.caption("상태가 '검토'인 공고가 없습니다.")
         else:
