@@ -69,12 +69,18 @@ def pull():
 
 
 def push():
-    """이 PC 파일을 Z:에 저장. 성공하면 True"""
+    """이 PC 파일을 Z:에 저장. 성공하면 True
+    목록 파일(.txt)은 이 PC 것이 더 새것일 때만 올린다 (다른 PC의 예전 목록이 새 목록을 덮지 않게).
+    jobs.db는 복원(매뉴얼 6-2) 때문에 늘 올린다."""
     if not remote_ok():
         return False
     for name in FILES:
-        if Path(name).exists():
-            shutil.copy2(name, REMOTE / name)
+        src, dst = Path(name), REMOTE / name
+        if not src.exists():
+            continue
+        if name.endswith(".txt") and dst.exists() and dst.stat().st_mtime > src.stat().st_mtime:
+            continue   # Z: 쪽 목록이 더 새것 → 덮지 않는다
+        shutil.copy2(src, dst)
     return True
 
 
